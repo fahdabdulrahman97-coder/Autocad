@@ -8,6 +8,7 @@
 | `TilePreview2027-dll/` | TilePreview built for AutoCAD 2027 (.NET 10) |
 | `TilePreview2025-2026-dll/` | TilePreview built for AutoCAD 2025 and 2026 (.NET 8) |
 | `OpenNest-AutoCAD2027/` | **OpenNest** for AutoCAD 2027: DLL, solver (`opennest_job.exe`), source and README |
+| `LISP/` | AutoLISP routines, such as `DimPolyline.lsp` |
 
 ## TilePreview
 
@@ -52,6 +53,17 @@ Packs closed outlines (parts) onto one or more sheets, in the background, with a
 
 Install: put `OpenNest.AutoCAD.dll` and `opennest_job.exe` in one folder, unblock them, then `NETLOAD`
 the DLL. See `OpenNest-AutoCAD2027/README.md`.
+
+## DimPolyline (LISP)
+
+`LISP/DimPolyline.lsp` dimensions every segment of one or more 2D polylines. Command: `DIMPL`.
+
+- Straight segments get an aligned dimension; arc segments get an arc-length dimension.
+- You set the offset distance and choose Outside or Inside. It works out which way the shape was
+  drawn, so Outside is always outside.
+- Uses the current dimension style and layer. One `U` undoes it.
+
+Install: `APPLOAD` the file, or add it to the Startup Suite to load it in every drawing.
 
 ## Building
 
