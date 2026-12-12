@@ -1,4 +1,4 @@
-# AutoCAD plugins: TilePreview and OpenNest
+# AutoCAD plugins: TilePreview, OpenNest and HotLoader
 
 .NET plugins for AutoCAD that tile floors and cut stock efficiently.
 
@@ -8,6 +8,7 @@
 | `TilePreview2027-dll/` | TilePreview built for AutoCAD 2027 (.NET 10) |
 | `TilePreview2025-2026-dll/` | TilePreview built for AutoCAD 2025 and 2026 (.NET 8) |
 | `OpenNest-AutoCAD2027/` | **OpenNest** for AutoCAD 2027: DLL, solver (`opennest_job.exe`), source and README |
+| `HotLoader/` | **HotLoader** for AutoCAD 2025+: DLL, LISP front end, source and README |
 
 ## TilePreview
 
@@ -53,9 +54,21 @@ Packs closed outlines (parts) onto one or more sheets, in the background, with a
 Install: put `OpenNest.AutoCAD.dll` and `opennest_job.exe` in one folder, unblock them, then `NETLOAD`
 the DLL. See `OpenNest-AutoCAD2027/README.md`.
 
+## HotLoader
+
+Load, unload and reload your own .NET plugin without restarting AutoCAD (2025 and later).
+
+- Commands: `HOTLOAD` (file browser window), `-HOTLOAD` (typed path), `HOTRELOAD`, `HOTUNLOAD` and
+  `HOTLIST`. `HotLoader.lsp` adds `HL`, `HR`, `HU` and `HLIST`.
+- The plugin DLL is never locked, so you can rebuild it while AutoCAD stays open, then run `HOTRELOAD`.
+
+Install: `NETLOAD` `HotLoader.dll` once per session. See `HotLoader/README.md`.
+
 ## Building
 
 - **TilePreview:** `dotnet build -c Release`. Set `AcadDir` in `TilePreview.csproj` to your AutoCAD
   install folder.
 - **OpenNest:** `dotnet build -c Release OpenNest-AutoCAD2027/source/OpenNest.AutoCAD/OpenNest.AutoCAD.csproj`.
   It uses the `AutoCAD.NET` 26.0.0 NuGet package.
+- **HotLoader:** `dotnet build -c Release HotLoader/source/HotLoader.csproj`. It uses the `AutoCAD.NET`
+  25.0.1 NuGet package.
