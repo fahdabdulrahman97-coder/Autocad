@@ -8,6 +8,7 @@
 | `TilePreview2027-dll/` | TilePreview built for AutoCAD 2027 (.NET 10) |
 | `TilePreview2025-2026-dll/` | TilePreview built for AutoCAD 2025 and 2026 (.NET 8) |
 | `OpenNest-AutoCAD2027/` | **OpenNest** for AutoCAD 2027: DLL, solver (`opennest_job.exe`), source and README |
+| `OpenNest-AutoCAD-LISP/` | **OpenNest** as an AutoLISP command (`opennest.lsp`) for any AutoCAD for Windows, and its README |
 
 ## TilePreview
 
@@ -52,6 +53,12 @@ Packs closed outlines (parts) onto one or more sheets, in the background, with a
 
 Install: put `OpenNest.AutoCAD.dll` and `opennest_job.exe` in one folder, unblock them, then `NETLOAD`
 the DLL. See `OpenNest-AutoCAD2027/README.md`.
+
+## OpenNest LISP
+
+`OpenNest-AutoCAD-LISP/opennest.lsp` adds the `OPENNEST` command without a DLL. It runs the same solver
+(`opennest_job.exe`), shows a live preview, and tags identical parts with the same letter. `APPLOAD` the
+file, then run `OPENNESTEXE` to choose the solver. See `OpenNest-AutoCAD-LISP/README.md`.
 
 ## Building
 
