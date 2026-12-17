@@ -1,0 +1,156 @@
+// OpenNest for Rhino - puts a nested layout into the document
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
+using Rhino;
+using Rhino.Display;
+using Rhino.DocObjects;
+using Rhino.Geometry;
+using OpenNest.AutoCAD.Core;
+
+namespace OpenNest.Rhino;
+
+public sealed class Baker
+{
+    readonly RhinoDoc _doc;
+    readonly Nest _n;
+    readonly double _tol;
+    public string Output = "Polylines";   // Polylines Curves Surfaces
+    public bool Labels = true;
+    public int Pieces, SheetCopies, Failed;
+
+    public Baker(RhinoDoc doc, Nest n)
+    {
+        _doc = doc;
+        _n = n;
+        _tol = doc.ModelAbsoluteTolerance;
+    }
+
+    // ------------------------------------------------------------------ layers
+
+    int Layer(string name, Color c)
+    {
+        int parent = _doc.Layers.FindByFullPath("OpenNest", -1);
+        if (parent < 0) parent = _doc.Layers.Add("OpenNest", Color.Black);
+        int i = _doc.Layers.FindByFullPath("OpenNest::" + name, -1);
+        if (i >= 0) return i;
+        var l = new Layer { Name = name, Color = c, ParentLayerId = _doc.Layers[parent].Id };
+        return _doc.Layers.Add(l);
+    }
+
+    ObjectAttributes Attr(int layer) => new() { LayerIndex = layer };
+
+    // ------------------------------------------------------------------ geometry
+
+    /// <summary>A loop as a polyline within the model tolerance (lines and polylines stay exact).</summary>
+    Curve AsPolyline(Curve c)
+    {
+        if (c.TryGetPolyline(out Polyline pl)) return new PolylineCurve(pl);
+        var pc = c.ToPolyline(_tol, Math.PI / 72, 0, 0);
+        return pc ?? c;
+    }
+
+    Guid AddCurve(Curve c, Transform m, ObjectAttributes a)
+    {
+        var d = c.DuplicateCurve();
+        d.Transform(m);
+        return _doc.Objects.AddCurve(Output == "Polylines" ? AsPolyline(d) : d, a);
+    }
+
+    /// <summary>Label height: a tenth of the part's smaller side, made to fit inside the part.</summary>
+    static (Pt At, double H) LabelOf(PartGroup g)
+    {
+        var loops = new List<IReadOnlyList<Pt>> { g.Outer.Ring };
+        loops.AddRange(g.Holes.Select(h => h.Ring));
+        var at = Geo.Pole(loops, out double clear);
+        double want = 0.1 * Math.Min(g.Outer.Box.W, g.Outer.Box.H);
+        return (at, Geo.FitHeight(want, (g.Name ?? "").Length, clear));
+    }
+
+    // ------------------------------------------------------------------ the layout
+
+    /// <summary>Adds every placed piece (outline and holes, its surface, or both as the output asks,
+    /// with its label and the objects that go with it, as one group), and the sheet copies used.</summary>
+    public void Bake(List<Placement> pl)
+    {
+        int lp = Layer("Parts", Color.FromArgb(220, 30, 30));
+        int ls = Layer("Sheets", Color.FromArgb(120, 120, 120));
+        int ll = Layer("Labels", Color.FromArgb(200, 160, 0));
+
+        // sheets: the copies beyond the first, and sheets typed in by size
+        foreach (var (j, k) in pl.Where(p => p.Placed).Select(p => (p.J, p.K)).Distinct().OrderBy(x => x.J).ThenBy(x => x.K))
+        {
+            var g = _n.Sheets[j];
+            var src = (Source)g.Outer.Key;
+            if (k == 0 && !src.Virtual) continue;
+            var m = Transform.Translation(k * Nest.Pitch(g), 0, src.Z);
+            var ids = src.Loops.Select(c => AddCurve(c, m, Attr(ls))).Where(id => id != Guid.Empty).ToList();
+            if (Labels)
+            {
+                var b = g.Outer.Box;
+                double h = 0.02 * Math.Max(b.W, b.H);
+                string t = _n.Sheets.Count > 1 ? $"SHEET {j + 1} COPY {k + 1}" : $"SHEET {k + 1}";
+                var at = new Plane(new Point3d(b.MinX + k * Nest.Pitch(g), b.MaxY + 0.5 * h, src.Z), Vector3d.ZAxis);
+                ids.Add(_doc.Objects.AddText(new Text3d(t, at, h), Attr(ll)));
+            }
+            if (ids.Count > 1) _doc.Groups.Add(ids);
+            SheetCopies++;
+        }
+
+        var labels = _n.Parts.Select(LabelOf).ToArray();
+        foreach (var p in pl.Where(p => p.Placed))
+        {
+            var g = _n.Parts[p.Part];
+            var src = (Source)g.Outer.Key;
+            var m = _n.Xf(p);
+            var ids = new List<Guid>();
+
+            if (Output == "Surfaces")
+            {
+                Brep b = src.Face?.DuplicateBrep();
+                if (b == null)
+                {
+                    // a part made of curves: a planar surface from its outline and holes
+                    var cs = src.Loops.Select(c => c.DuplicateCurve()).ToList();
+                    b = Brep.CreatePlanarBreps(cs, _tol)?.FirstOrDefault();
+                }
+                if (b != null)
+                {
+                    b.Transform(m);
+                    ids.Add(_doc.Objects.AddBrep(b, Attr(lp)));
+                }
+                else Failed++;
+            }
+            else ids.AddRange(src.Loops.Select(c => AddCurve(c, m, Attr(lp))));
+
+            // objects that go with the part keep their own layer and colour
+            foreach (var id in src.Members)
+            {
+                var o = _doc.Objects.FindId(id);
+                if (o == null) continue;
+                var geo = o.Geometry.Duplicate();
+                geo.Transform(m * src.Orient);
+                if (Output == "Polylines" && geo is Curve c) geo = AsPolyline(c);
+                ids.Add(_doc.Objects.Add(geo, o.Attributes.Duplicate()));
+            }
+
+            if (Labels && !string.IsNullOrEmpty(g.Name))
+            {
+                var (at, h) = labels[p.Part];
+                var pt = new Point3d(at.X, at.Y, 0);
+                pt.Transform(m);
+                var t = new Text3d(g.Name, new Plane(pt, Vector3d.ZAxis), h)
+                {
+                    HorizontalAlignment = TextHorizontalAlignment.Center,
+                    VerticalAlignment = TextVerticalAlignment.Middle,
+                };
+                ids.Add(_doc.Objects.AddText(t, Attr(ll)));
+            }
+
+            ids.RemoveAll(id => id == Guid.Empty);
+            if (ids.Count > 1) _doc.Groups.Add(ids);
+            Pieces++;
+        }
+    }
+}

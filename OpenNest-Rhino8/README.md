@@ -1,0 +1,89 @@
+# OpenNest for Rhino 8
+
+`OpenNest.Rhino.rhp` nests flat surfaces (and closed flat curves) onto sheets and bakes the result as
+**polylines**. It uses the same nesting engine and solver (`opennest_job.exe`) as OpenNest for AutoCAD.
+
+Windows only, because the solver is a Windows program. Needs Rhino 8 or later.
+
+## Install
+
+1. Put `OpenNest.Rhino.rhp` and `opennest_job.exe` in the same folder.
+2. Unblock both files: right-click, choose **Properties**, tick **Unblock**.
+3. Drag `OpenNest.Rhino.rhp` into Rhino, or install it with `PlugInManager`.
+
+If the solver is somewhere else, run `OpenNestExe` and choose it.
+
+## OpenNest
+
+1. **Parts:** select flat surfaces, polysurfaces or closed curves.
+   - **Surfaces:** each flat face is one part, and its holes are real cut-outs. Faces of one
+     polysurface that lie in the same plane are merged first. A face may lie in any plane. Tilted
+     panels, such as the faces of a box, are laid flat before nesting.
+   - **Curves:** closed curves must lie parallel to the XY plane. A curve inside no other curve is a
+     part, and the curves directly inside it are its holes. A hole counts as a cut-out other parts
+     can go in only if it has the same layer and colour as the outline, so engraving isn't filled.
+   - **Things that move with a part:** text, dots, points and open curves on a part move with it.
+     This works only for parts that already lie flat where they are drawn.
+2. **Sheets:** select closed curves or flat surfaces lying parallel to XY. Curves or holes inside a
+   sheet are keep-out areas. Or press **Enter** and type a sheet width and height. That sheet is
+   placed to the right of the parts.
+3. **Options:** click an option to change it, then press **Enter** to nest. Settings are remembered.
+
+| Option | What it does |
+|---|---|
+| `Qty` | Copies of each part |
+| `SheetCopies` | Copies of each sheet. Extra copies go to the right, 1.1 sheet widths apart |
+| `Spacing`, `Margin` | Gap between parts, and gap to the sheet edge |
+| `Rotation` | Free, Quarter (90°), Half (180°) or None |
+| `Quality` | Fast, Normal or Best |
+| `Style` | Freeform, Rows or Mixed |
+| `Time` | Seconds per solver run |
+| `Seeds` | Runs to try, keeping the best: fewest unplaced, then fewest sheets, then least on the last sheet. Every third run improves the best layout so far instead of starting over |
+| `PartsInHoles` | Nest parts inside the holes of other parts |
+| `FinalPass`, `FreeBlock` | The same final passes as OpenNest for AutoCAD: re-nest three sheets at a time, then gather the last sheet's free space into one block |
+| `Straighten` | After nesting: No, Rectangles, or All (square up and close the gaps) |
+| `Output` | **Polylines** (default), Curves (exact), or Surfaces |
+| `Labels` | Write each part's name inside it. The name is the object's Name, else P1, P2 … |
+
+### While it nests
+
+- **Preview:** the layout is drawn in the viewports as it nests. Parts are red, and the extra sheet
+  copies are grey. Nothing is added to the document.
+- **Live run:** with `Seeds` above 1, the run in progress is drawn in cyan below the sheets.
+- **Rhino stays usable:** you can zoom and pan while it runs.
+- **Esc** stops the run and keeps the best layout so far. Press **Esc** again to drop it.
+
+### When it's done
+
+The prompt shows the result. Choose:
+
+- **Bake** (or press **Enter**) to add the layout to the document.
+- **Settings** to change the options and nest again.
+- **Cancel** to add nothing.
+
+### What baking adds
+
+- **Parts:** each placed part goes on layer `OpenNest::Parts`, with its holes, its label (on
+  `OpenNest::Labels`) and the objects that move with it, all in one group.
+- **Polylines output:** curves stay within the model tolerance of the original shape. Lines and
+  polylines stay exact.
+- **Sheets:** sheet copies after the first are added as outlines on `OpenNest::Sheets`. A sheet you
+  typed in by size is added too.
+- **Unplaced parts:** parts that did not fit are listed and not placed.
+- **Undo:** one `Undo` removes it all.
+
+## Building
+
+```
+dotnet build -c Release source/OpenNest.Rhino/OpenNest.Rhino.csproj
+```
+
+It needs the .NET 8 SDK or later. It references the `RhinoCommon` 8.0 NuGet package only for
+compiling, so nothing from it is copied. The nesting logic is compiled in from
+`../OpenNest-AutoCAD2027/source/OpenNest.AutoCAD/Core/`, which has no AutoCAD code in it.
+`source/OpenNest.Rhino/` holds the Rhino side:
+
+- `Collector.cs` turns surfaces and curves into parts.
+- `Nest.cs` runs the nesting and the preview.
+- `Baker.cs` adds the result to the document.
+- `Commands.cs` holds the commands.

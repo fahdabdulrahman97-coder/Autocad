@@ -8,6 +8,7 @@
 | `TilePreview2027-dll/` | TilePreview built for AutoCAD 2027 (.NET 10) |
 | `TilePreview2025-2026-dll/` | TilePreview built for AutoCAD 2025 and 2026 (.NET 8) |
 | `OpenNest-AutoCAD2027/` | **OpenNest** for AutoCAD 2027: DLL, solver (`opennest_job.exe`), source and README |
+| `OpenNest-Rhino8/` | **OpenNest for Rhino 8**: plug-in (`.rhp`), solver, source and README |
 
 ## TilePreview
 
@@ -53,9 +54,26 @@ Packs closed outlines (parts) onto one or more sheets, in the background, with a
 Install: put `OpenNest.AutoCAD.dll` and `opennest_job.exe` in one folder, unblock them, then `NETLOAD`
 the DLL. See `OpenNest-AutoCAD2027/README.md`.
 
+## OpenNest for Rhino 8
+
+Nests flat surfaces, or closed flat curves, onto sheets with the same engine and solver. The result is
+baked as polylines, or as curves or surfaces if you choose.
+
+- **Command:** `OpenNest`. Select the parts, then the sheets, or press Enter to type a sheet size.
+  Set the options and press Enter.
+- **Tilted panels:** flat faces in any plane are laid flat before nesting. Holes in a surface can
+  hold other parts.
+- **Preview:** a live preview shows while it nests. Esc stops and keeps the best layout. Nothing is
+  added until you bake, and one `Undo` removes it.
+
+Install: put `OpenNest.Rhino.rhp` and `opennest_job.exe` in one folder, unblock both, then drag the
+`.rhp` into Rhino. See `OpenNest-Rhino8/README.md`.
+
 ## Building
 
 - **TilePreview:** `dotnet build -c Release`. Set `AcadDir` in `TilePreview.csproj` to your AutoCAD
   install folder.
 - **OpenNest:** `dotnet build -c Release OpenNest-AutoCAD2027/source/OpenNest.AutoCAD/OpenNest.AutoCAD.csproj`.
   It uses the `AutoCAD.NET` 26.0.0 NuGet package.
+- **OpenNest for Rhino:** `dotnet build -c Release OpenNest-Rhino8/source/OpenNest.Rhino/OpenNest.Rhino.csproj`.
+  It uses the `RhinoCommon` 8.0 NuGet package.

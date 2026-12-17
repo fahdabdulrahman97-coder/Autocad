@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- OpenNest for Rhino 8 (.NET 7 and later). Drag OpenNest.Rhino.rhp into Rhino, or use PlugInManager. -->
+  <PropertyGroup>
+    <TargetFramework>net7.0</TargetFramework>
+    <TargetExt>.rhp</TargetExt>
+    <AssemblyName>OpenNest.Rhino</AssemblyName>
+    <RootNamespace>OpenNest.Rhino</RootNamespace>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Version>1.0.0</Version>
+    <Product>OpenNest</Product>
+    <Company>OpenNest</Company>
+    <Description>Nests flat surfaces and closed curves onto sheets and bakes them as polylines.</Description>
+    <NoWarn>NU1701;NETSDK1138;CA1416</NoWarn>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Rhino 8 API: reference only, Rhino supplies the assembly -->
+    <PackageReference Include="RhinoCommon" Version="8.0.23304.9001" ExcludeAssets="runtime" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The nesting logic is shared with OpenNest for AutoCAD: it has no AutoCAD code in it -->
+    <Compile Include="..\..\..\OpenNest-AutoCAD2027\source\OpenNest.AutoCAD\Core\*.cs" Link="Core\%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>
