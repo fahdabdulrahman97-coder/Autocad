@@ -48,7 +48,8 @@ If the solver is somewhere else, run `OpenNestExe` and choose it.
 ### While it nests
 
 - **Preview:** the layout is drawn in the viewports as it nests. Parts are red, and the extra sheet
-  copies are grey. Nothing is added to the document.
+  copies are grey. The number of pieces on each sheet shows under it. Nothing is added to the
+  document.
 - **Live run:** with `Seeds` above 1, the run in progress is drawn in cyan below the sheets.
 - **Rhino stays usable:** you can zoom and pan while it runs.
 - **Esc** stops the run and keeps the best layout so far. Press **Esc** again to drop it.
@@ -69,7 +70,12 @@ The prompt shows the result. Choose:
   polylines stay exact.
 - **Sheets:** sheet copies after the first are added as outlines on `OpenNest::Sheets`. A sheet you
   typed in by size is added too.
-- **Unplaced parts:** parts that did not fit are listed and not placed.
+- **Piece counts:** under each sheet used, a note on `OpenNest::Counts` says how many pieces are
+  nested on it and of which parts, for example `SHEET 2: 14 piece(s) nested` then `P1 x 4, P2 x 10`.
+  Below the whole layout, a total line says `TOTAL: 40 piece(s) nested on 4 sheet(s)`. The same
+  counts are written to the command line.
+- **Unplaced parts:** parts that did not fit are not placed. The total note lists them as
+  `NOT PLACED: 2 piece(s) - P7 x 2`.
 - **Undo:** one `Undo` removes it all.
 
 ## Building

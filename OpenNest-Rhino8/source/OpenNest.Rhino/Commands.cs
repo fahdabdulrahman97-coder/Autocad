@@ -148,6 +148,7 @@ public sealed class OpenNestCommand : Command
                                    (b.SheetCopies > 0 ? $" and {b.SheetCopies} sheet outline(s)" : "") +
                                    (un > 0 ? $"; {un} piece(s) did not fit and were not placed" : "") +
                                    (b.Failed > 0 ? $"; {b.Failed} surface(s) could not be made" : "") + ".");
+                foreach (var line in b.Report) RhinoApp.WriteLine("  " + line);
                 return Result.Success;
             }
             finally

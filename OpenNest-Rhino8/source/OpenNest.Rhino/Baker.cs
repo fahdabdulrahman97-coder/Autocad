@@ -19,6 +19,8 @@ public sealed class Baker
     public string Output = "Polylines";   // Polylines Curves Surfaces
     public bool Labels = true;
     public int Pieces, SheetCopies, Failed;
+    /// <summary>The piece counts written under the sheets, for the command line.</summary>
+    public readonly List<string> Report = new();
 
     public Baker(RhinoDoc doc, Nest n)
     {
@@ -152,5 +154,64 @@ public sealed class Baker
             if (ids.Count > 1) _doc.Groups.Add(ids);
             Pieces++;
         }
+
+        Counts(pl);
+    }
+
+    // ------------------------------------------------------------------ piece counts
+
+    string SheetName(int j, int k) => _n.Sheets.Count > 1 ? $"SHEET {j + 1} COPY {k + 1}" : $"SHEET {k + 1}";
+
+    /// <summary>"P1 x 4, P2 x 8, ..." in part order, six to a line.</summary>
+    string Breakdown(IEnumerable<Placement> ps)
+    {
+        var items = ps.GroupBy(p => p.Part).OrderBy(g => g.Key)
+                      .Select(g => $"{_n.Parts[g.Key].Name} x {g.Count()}").ToList();
+        var lines = new List<string>();
+        for (int i = 0; i < items.Count; i += 6) lines.Add(string.Join(", ", items.Skip(i).Take(6)));
+        return string.Join("\n", lines);
+    }
+
+    Guid AddNote(string text, Point3d at, double h)
+    {
+        var t = new Text3d(text, new Plane(at, Vector3d.ZAxis), h)
+        {
+            HorizontalAlignment = TextHorizontalAlignment.Left,
+            VerticalAlignment = TextVerticalAlignment.Top,
+        };
+        return _doc.Objects.AddText(t, Attr(Layer("Counts", Color.FromArgb(0, 120, 200))));
+    }
+
+    /// <summary>Under each sheet used: how many pieces are nested on it, and of which parts. Under
+    /// the whole layout: the total, and the pieces that did not fit.</summary>
+    void Counts(List<Placement> pl)
+    {
+        var placed = pl.Where(p => p.Placed).ToList();
+        var unplaced = pl.Where(p => !p.Placed).ToList();
+        double low = double.MaxValue, left = double.MaxValue, hMax = 0, z = 0;
+        foreach (var grp in placed.GroupBy(p => (p.J, p.K)).OrderBy(g => g.Key.J).ThenBy(g => g.Key.K))
+        {
+            var (j, k) = grp.Key;
+            var g = _n.Sheets[j];
+            var src = (Source)g.Outer.Key;
+            var b = g.Outer.Box;
+            double h = 0.025 * Math.Max(b.W, b.H);
+            string head = $"{SheetName(j, k)}: {grp.Count()} piece(s) nested";
+            string text = head + "\n" + Breakdown(grp);
+            double x = b.MinX + k * Nest.Pitch(g), top = b.MinY - 0.6 * h;
+            AddNote(text, new Point3d(x, top, src.Z), h);
+            Report.Add(head + " (" + Breakdown(grp).Replace("\n", ", ") + ")");
+            int lines = text.Split('\n').Length;
+            low = Math.Min(low, top - lines * 1.7 * h);
+            left = Math.Min(left, b.MinX);
+            hMax = Math.Max(hMax, h);
+            z = src.Z;
+        }
+        if (hMax <= 0) return;
+        int used = placed.Select(p => p.Sheet).Distinct().Count();
+        string total = $"TOTAL: {placed.Count} piece(s) nested on {used} sheet(s)";
+        if (unplaced.Count > 0) total += $"\nNOT PLACED: {unplaced.Count} piece(s) - {Breakdown(unplaced).Replace("\n", ", ")}";
+        AddNote(total, new Point3d(left, low - 0.8 * hMax, z), 1.2 * hMax);
+        Report.Add(total.Replace("\n", "; "));
     }
 }

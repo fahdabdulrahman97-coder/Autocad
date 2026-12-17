@@ -257,6 +257,10 @@ public sealed class Conduit : DisplayConduit
         {
             var g = _n.Sheets[j];
             var src = (Source)g.Outer.Key;
+            // how many pieces are on it, under the sheet
+            var bx = g.Outer.Box;
+            int cnt = pieces.Count(p => p.J == j && p.K == k);
+            d.Draw2dText($"{cnt} piece(s)", c, new Point3d(bx.MinX + k * Nest.Pitch(g), bx.MinY + dy, src.Z), false, 12);
             if (k == 0 && !src.Virtual && dy == 0.0) continue;
             var m = Transform.Translation(k * Nest.Pitch(g), dy, src.Z);
             foreach (var pl in _sheetLines[j])
