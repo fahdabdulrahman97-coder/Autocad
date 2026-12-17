@@ -136,7 +136,7 @@ public sealed class Nest
         double t = (DateTime.Now - p.RunStart).TotalSeconds;
         var f = p.LastFrame;
         string round = f?.Round != null ? $", round {f.Round}" : "";
-        return $"OpenNest: {run}{p.Stage} {t:0}/{p.RunWall} s{round}{best} (Esc stops)";
+        return $"OpenNest: {run}{p.Stage} {t:0}/{p.RunWall} s{round}{best}";
     }
 }
 

@@ -63,20 +63,29 @@ A part that already has a label keeps it in the nested result.
 
 ### While it nests
 
+It nests in the background. The `OpenNest` command ends as soon as nesting starts, so you can keep
+working and run other commands.
+
 - **Preview:** the layout is drawn in the viewports as it nests. Parts are red, and the extra sheet
   copies are grey. The number of pieces on each sheet shows under it. Nothing is added to the
   document.
 - **Live run:** with `Seeds` above 1, the run in progress is drawn in cyan below the sheets.
-- **Rhino stays usable:** you can zoom and pan while it runs.
-- **Esc** stops the run and keeps the best layout so far. Press **Esc** again to drop it.
+- **Status bar:** the bottom left of Rhino shows the stage, the time and the best layout so far.
+- **Lower CPU priority:** the solver runs below normal priority, so Rhino stays responsive.
+- **When it's done:** the command line shows the result. The layout stays as a preview until you
+  bake or cancel it.
 
-### When it's done
+| Command | What it does |
+|---|---|
+| `OpenNestBake` | Adds the layout shown to the document. While it is still nesting, it stops first and adds the best layout so far |
+| `OpenNestStop` | Stops the nesting. The best layout so far stays as the preview |
+| `OpenNestSettings` | Changes the options and nests the same parts again. If you change only `Output` or `Labels`, the layout stays and they apply when you bake |
+| `OpenNestCancel` | Drops the nesting and its preview. Nothing is added |
 
-The prompt shows the result. Choose:
-
-- **Bake** (or press **Enter**) to add the layout to the document.
-- **Settings** to change the options and nest again.
-- **Cancel** to add nothing.
+- **One at a time:** only one nesting runs at a time. Starting `OpenNest` again drops the one before.
+- **Closing the document:** this drops its nesting.
+- **If you edit the parts:** the nesting carries on with the parts as they were when you selected
+  them.
 
 ### What baking adds
 

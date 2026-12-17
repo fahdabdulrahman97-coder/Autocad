@@ -13,8 +13,9 @@ using OpenNest.AutoCAD.Core;
 namespace OpenNest.Rhino;
 
 /// <summary>OpenNest: select flat surfaces (and/or closed curves) as parts, then sheets (or type a
-/// sheet size), set the options, and nest. The layout is shown as a preview while it nests; nothing
-/// is added until you bake it, as polylines (or curves, or surfaces). One Undo removes it.</summary>
+/// sheet size), set the options, and nest. It nests in the background: the command ends at once and
+/// Rhino stays free. The layout is shown as a preview; nothing is added until OpenNestBake places it,
+/// as polylines (or curves, or surfaces). One Undo removes it.</summary>
 public sealed class OpenNestCommand : Command
 {
     public override string EnglishName => "OpenNest";
@@ -101,113 +102,16 @@ public sealed class OpenNestCommand : Command
         string exe = plugin.Exe(false);
         if (exe == null) { RhinoApp.WriteLine("OpenNest: opennest_job.exe was not found; run OpenNestExe to choose it."); return Result.Failure; }
 
-        // ---- options, nest, preview, bake
-        while (true)
-        {
-            var r = Options(prefs);
-            if (r != Result.Success) return r;
-            plugin.Save(prefs);
-
-            var n = new Nest
-            {
-                Parts = parts,
-                Sheets = sheets,
-                Qtys = parts.Select(_ => Math.Max(1, prefs.S.Qty)).ToArray(),
-                S = prefs.S.Clone(),
-                Seeds = Math.Max(1, prefs.Seeds),
-                Exe = exe,
-            };
-            n.View = new Conduit(n) { Enabled = true };
-            try
-            {
-                if (!Wait(doc, n)) return Result.Cancel;
-                if (n.OldExe)
-                {
-                    RhinoApp.WriteLine($"OpenNest: this opennest_job.exe is an older version without the live preview:\n  {exe}\nRun OpenNestExe and choose a newer one.");
-                    return Result.Failure;
-                }
-                if (n.Best == null) return Result.Failure;   // the run said why
-
-                string res = n.Summary(n.Best);
-                RhinoApp.WriteLine($"OpenNest: {res}" + (n.Seeds > 1 ? $" (best of run {n.BestRun})." : "."));
-                if (n.OutOfTime)
-                    RhinoApp.WriteLine($"  WARNING: the solver ran out of time ({n.S.Wall} s limit) - increase Time for a better layout.");
-
-                var go = new GetOption();
-                go.SetCommandPrompt($"Nested: {res}. Press Enter to bake");
-                go.AcceptNothing(true);
-                int oBake = go.AddOption("Bake"), oAgain = go.AddOption("Settings"), oCancel = go.AddOption("Cancel");
-                var gr = go.Get();
-                if (gr == GetResult.Cancel || (gr == GetResult.Option && go.OptionIndex() == oCancel)) return Result.Cancel;
-                if (gr == GetResult.Option && go.OptionIndex() == oAgain) continue;
-
-                var b = new Baker(doc, n) { Output = prefs.Output, Labels = prefs.Labels };
-                b.Bake(n.Best);
-                int un = n.Best.Count(p => !p.Placed);
-                RhinoApp.WriteLine($"OpenNest: baked {b.Pieces} piece(s) as {prefs.Output.ToLowerInvariant()}" +
-                                   (b.SheetCopies > 0 ? $" and {b.SheetCopies} sheet outline(s)" : "") +
-                                   (un > 0 ? $"; {un} piece(s) did not fit and were not placed" : "") +
-                                   (b.Failed > 0 ? $"; {b.Failed} surface(s) could not be made" : "") + ".");
-                foreach (var line in b.Report) RhinoApp.WriteLine("  " + line);
-                return Result.Success;
-            }
-            finally
-            {
-                n.Abort();
-                n.View.Enabled = false;
-                doc.Views.Redraw();
-            }
-        }
-    }
-
-    /// <summary>Waits for the nesting while Rhino stays usable (zoom, pan). Esc stops it and keeps the
-    /// best layout so far; a second Esc drops it. False when dropped.</summary>
-    static bool Wait(RhinoDoc doc, Nest n)
-    {
-        int esc = 0;
-        EventHandler onEsc = (s, e) => esc++;
-        RhinoApp.EscapeKeyPressed += onEsc;
-        try
-        {
-            n.Start();
-            int seen = 0;
-            var last = DateTime.MinValue;
-            while (!n.Done)
-            {
-                if (esc > seen)
-                {
-                    seen = esc;
-                    if (esc == 1) { n.Stop(); RhinoApp.WriteLine("\nOpenNest: stopping, keeping the best layout so far (Esc again to drop it)..."); }
-                    else { n.Abort(); RhinoApp.WriteLine("\nOpenNest: cancelled; nothing was placed."); }
-                }
-                Flush(n);
-                if (n.View.Dirty || (DateTime.Now - last).TotalSeconds > 0.5)
-                {
-                    n.View.Dirty = false;
-                    last = DateTime.Now;
-                    RhinoApp.SetCommandPrompt(n.Status());
-                    doc.Views.Redraw();
-                }
-                RhinoApp.Wait();
-                Thread.Sleep(40);
-            }
-            Flush(n);
-            doc.Views.Redraw();
-            return esc < 2;
-        }
-        finally
-        {
-            RhinoApp.EscapeKeyPressed -= onEsc;
-        }
-    }
-
-    static void Flush(Nest n)
-    {
-        while (n.Messages.TryDequeue(out var m)) RhinoApp.Write(m.StartsWith("\n") ? m : "\n" + m);
+        // ---- options, then nest in the background: the command ends and Rhino stays free
+        var r = Options(prefs);
+        if (r != Result.Success) return r;
+        plugin.Save(prefs);
+        Session.Begin(doc, parts, sheets, prefs, exe);
+        return Result.Success;
     }
 
     /// <summary>The options, Rhino style: click one to change it, Enter to nest.</summary>
-    static Result Options(OpenNestPlugIn.Prefs p)
+    internal static Result Options(OpenNestPlugIn.Prefs p)
     {
         var s = p.S;
         while (true)
@@ -261,6 +165,99 @@ public sealed class OpenNestCommand : Command
             else if (i == oStr) s.Straighten = Straightens[k];
             else if (i == oOut) p.Output = Outputs[k];
         }
+    }
+}
+
+/// <summary>OpenNestBake: places the layout shown. While it is still nesting: stops it first and
+/// places its best layout so far.</summary>
+public sealed class OpenNestBakeCommand : Command
+{
+    public override string EnglishName => "OpenNestBake";
+
+    protected override Result RunCommand(RhinoDoc doc, RunMode mode)
+    {
+        var ss = Session.Current;
+        if (ss == null) { RhinoApp.WriteLine("OpenNest: there is no nesting to bake; run OpenNest first."); return Result.Nothing; }
+        if (!ss.N.Done)
+        {
+            RhinoApp.WriteLine("OpenNest: stopping the nesting to place its best layout so far...");
+            if (!ss.StopAndWait(30)) { RhinoApp.WriteLine("OpenNest: the solver did not stop; try again."); return Result.Failure; }
+        }
+        var n = ss.N;
+        if (n.Best == null) { RhinoApp.WriteLine("OpenNest: there is no layout yet; nothing was placed."); ss.End(); return Result.Nothing; }
+        if (ss.Doc != doc) { RhinoApp.WriteLine("OpenNest: the nesting belongs to another document."); return Result.Failure; }
+
+        var b = new Baker(doc, n) { Output = ss.Prefs.Output, Labels = ss.Prefs.Labels };
+        b.Bake(n.Best);
+        ss.End();
+        int un = n.Best.Count(p => !p.Placed);
+        RhinoApp.WriteLine($"OpenNest: baked {b.Pieces} piece(s) as {ss.Prefs.Output.ToLowerInvariant()}" +
+                           (b.SheetCopies > 0 ? $" and {b.SheetCopies} sheet outline(s)" : "") +
+                           (un > 0 ? $"; {un} piece(s) did not fit and were not placed" : "") +
+                           (b.Failed > 0 ? $"; {b.Failed} surface(s) could not be made" : "") + ".");
+        foreach (var line in b.Report) RhinoApp.WriteLine("  " + line);
+        return Result.Success;
+    }
+}
+
+/// <summary>OpenNestStop: stops the nesting; its best layout so far stays as the preview.</summary>
+public sealed class OpenNestStopCommand : Command
+{
+    public override string EnglishName => "OpenNestStop";
+
+    protected override Result RunCommand(RhinoDoc doc, RunMode mode)
+    {
+        var ss = Session.Current;
+        if (ss == null || ss.N.Done) { RhinoApp.WriteLine("OpenNest: no nesting is running."); return Result.Nothing; }
+        ss.N.Stop();
+        RhinoApp.WriteLine("OpenNest: stopping; the best layout so far stays as the preview. OpenNestBake places it.");
+        return Result.Success;
+    }
+}
+
+/// <summary>OpenNestCancel: drops the nesting and its preview; nothing is placed.</summary>
+public sealed class OpenNestCancelCommand : Command
+{
+    public override string EnglishName => "OpenNestCancel";
+
+    protected override Result RunCommand(RhinoDoc doc, RunMode mode)
+    {
+        var ss = Session.Current;
+        if (ss == null) { RhinoApp.WriteLine("OpenNest: there is no nesting to cancel."); return Result.Nothing; }
+        ss.End();
+        RhinoApp.WriteLine("OpenNest: cancelled; nothing was placed.");
+        return Result.Success;
+    }
+}
+
+/// <summary>OpenNestSettings: changes the options and nests the same parts again. Changing only Output
+/// or Labels keeps the layout (they apply when baking).</summary>
+public sealed class OpenNestSettingsCommand : Command
+{
+    public override string EnglishName => "OpenNestSettings";
+
+    static string NestKey(OpenNestPlugIn.Prefs p)
+    {
+        var s = p.S;
+        return string.Join("|", s.Qty, s.Copies, s.Spacing, s.Margin, s.Rotation, s.Quality, s.Style, s.Wall,
+                           s.Fill, s.Final, s.Block, s.Straighten, p.Seeds);
+    }
+
+    protected override Result RunCommand(RhinoDoc doc, RunMode mode)
+    {
+        var ss = Session.Current;
+        if (ss == null) { RhinoApp.WriteLine("OpenNest: there is no nesting to change; run OpenNest."); return Result.Nothing; }
+        string before = NestKey(ss.Prefs);
+        var r = OpenNestCommand.Options(ss.Prefs);
+        if (r != Result.Success) return r;
+        OpenNestPlugIn.Instance.Save(ss.Prefs);
+        if (NestKey(ss.Prefs) == before && ss.N.Best != null)
+        {
+            RhinoApp.WriteLine("OpenNest: the layout stays; the new Output and Labels apply when you run OpenNestBake.");
+            return Result.Success;
+        }
+        Session.Begin(ss.Doc, ss.Parts, ss.Sheets, ss.Prefs, ss.Exe, true);
+        return Result.Success;
     }
 }
 

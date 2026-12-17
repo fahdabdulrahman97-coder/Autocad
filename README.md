@@ -63,8 +63,9 @@ baked as polylines, or as curves or surfaces if you choose.
   Set the options and press Enter.
 - **Tilted panels:** flat faces in any plane are laid flat before nesting. Holes in a surface can
   hold other parts.
-- **Preview:** a live preview shows while it nests. Esc stops and keeps the best layout. Nothing is
-  added until you bake, and one `Undo` removes it.
+- **Background:** it nests in the background with a live preview while you keep working.
+  `OpenNestBake` places the layout, `OpenNestStop` stops, and `OpenNestCancel` drops it. One `Undo`
+  removes a bake.
 
 Install: put `OpenNest.Rhino.rhp` and `opennest_job.exe` in one folder, unblock both, then drag the
 `.rhp` into Rhino. See `OpenNest-Rhino8/README.md`.
