@@ -94,6 +94,17 @@ The prompt shows the result. Choose:
   `NOT PLACED: 2 piece(s) - P7 x 2`.
 - **Undo:** one `Undo` removes it all.
 
+## Finding skipped objects
+
+When OpenNest says `... object(s) or face(s) are not flat or not closed and were skipped`, run
+`FindSkipped.py` to find them.
+
+1. Type `RunPythonScript` and choose the file, or open it in `ScriptEditor` and press Run.
+2. Select the same objects you nest.
+
+It lists each object OpenNest would skip and why. For a curved face it also says how far from
+flat it is. Then it selects those objects and zooms to them.
+
 ## Building
 
 ```
