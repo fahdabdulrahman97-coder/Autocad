@@ -30,6 +30,14 @@ public sealed class Source
     public bool InPlace;
     /// <summary>Sheets typed in by size: not in the document, so every used copy is baked.</summary>
     public bool Virtual;
+    /// <summary>Groups the object is in (its label may be in one of them).</summary>
+    public int[] Groups;
+    /// <summary>The part's own label, if it has one: text or a dot on it or grouped with it.
+    /// Its text becomes the part's name, and the final label is written with the same text.</summary>
+    public Guid LabelId;
+    public string LabelText;
+    public double LabelHeight;
+    public bool LabelDot;
 }
 
 public sealed class Collector
@@ -122,7 +130,8 @@ public sealed class Collector
                 orient = Transform.PlaneToPlane(src, Plane.WorldXY);
                 z = 0;
             }
-            var s = new Source { Id = obj.Id, Orient = orient, Name = obj.Attributes.Name, Z = z, InPlace = inPlace };
+            var s = new Source { Id = obj.Id, Orient = orient, Name = obj.Attributes.Name, Z = z, InPlace = inPlace,
+                                 Groups = obj.Attributes.GetGroupList() };
             Item outer = null;
             var holes = new List<Item>();
             var holeCurves = new List<Curve>();
@@ -224,6 +233,7 @@ public sealed class Collector
             var s = new Source
             {
                 Id = r.Obj.Id, Orient = Transform.Translation(0, 0, -r.Z), Name = r.Obj.Attributes.Name, Z = r.Z, InPlace = true,
+                Groups = r.Obj.Attributes.GetGroupList(),
             };
             s.Loops.Add(r.Flat);
             var g = new PartGroup { Outer = outer };
@@ -276,30 +286,28 @@ public sealed class Collector
         groups.AddRange(Curves(curves, sheets));
 
         if (!sheets)
-            foreach (var obj in others)
-            {
-                var bb = obj.Geometry.GetBoundingBox(true);
-                if (!bb.IsValid) { _lost++; continue; }
-                var mid = new Pt(bb.Center.X, bb.Center.Y);
-                double zt = Math.Max(_tol, 1e-6);
-                // the smallest part, lying flat in place, whose outline holds the object's middle
-                // and whose height the object touches
-                var host = groups.Where(g => g.Outer.Key is Source s && s.InPlace &&
-                                             bb.Min.Z - zt <= s.Z && s.Z <= bb.Max.Z + zt &&
-                                             Geo.Inside(mid, g.Outer.Ring))
-                                 .OrderBy(g => g.Outer.Area).FirstOrDefault();
-                if (host == null) { _lost++; continue; }
-                ((Source)host.Outer.Key).Members.Add(obj.Id);
-                host.Members.Add(obj.Id);
-            }
+        {
+            var picked = new HashSet<Guid>(objs.Select(o => o.Id));
+            var perObject = groups.GroupBy(g => ((Source)g.Outer.Key).Id).ToDictionary(x => x.Key, x => x.Count());
+            foreach (var obj in others) Attach(groups, perObject, obj, true);
+            // labels that were not selected: text and dots in the document on a part, or grouped with it
+            foreach (var obj in DocLabels())
+                if (!picked.Contains(obj.Id)) Attach(groups, perObject, obj, false);
+        }
 
         int n = 0;
         foreach (var g in groups)
         {
             var s = (Source)g.Outer.Key;
             n++;
+            if (s.LabelText != null) s.Name = OneLine(s.LabelText);
             if (string.IsNullOrWhiteSpace(s.Name)) s.Name = (sheets ? "S" : "P") + n;
             g.Name = s.Name;
+        }
+        if (!sheets)
+        {
+            int pre = groups.Count(g => ((Source)g.Outer.Key).LabelId != Guid.Empty);
+            if (pre > 0) Notes.Add($"{pre} part(s) already have a label; the nested parts keep it.");
         }
 
         if (_notFlat > 0) Notes.Add($"{_notFlat} object(s) or face(s) are not flat or not closed and were skipped.");
@@ -310,6 +318,92 @@ public sealed class Collector
         if (_open > 0) Notes.Add($"{_open} open curve(s) cannot be sheets and were skipped.");
         if (_lost > 0) Notes.Add($"{_lost} object(s) are not on any part and were left out.");
         return groups;
+    }
+
+    // ------------------------------------------------------------------ objects on parts, and labels
+
+    /// <summary>Text of a label object (text or a dot) and its height, else null.</summary>
+    static string LabelOf(RhinoObject obj, out double height)
+    {
+        height = 0;
+        switch (obj.Geometry)
+        {
+            case TextEntity te:
+                height = te.TextHeight * (te.DimensionScale > 0 ? te.DimensionScale : 1.0);
+                return Clean(te.PlainText);
+            case TextDot td:
+                return Clean(td.Text);
+            default:
+                return null;
+        }
+    }
+
+    static string Clean(string t)
+    {
+        if (string.IsNullOrWhiteSpace(t)) return null;
+        return string.Join("\n", t.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0));
+    }
+
+    static string OneLine(string t) => t.Replace('\n', ' ');
+
+    /// <summary>Text and dots in the document (visible, in model space).</summary>
+    IEnumerable<RhinoObject> DocLabels()
+    {
+        var es = new ObjectEnumeratorSettings
+        {
+            ObjectTypeFilter = ObjectType.Annotation | ObjectType.TextDot,
+            NormalObjects = true, LockedObjects = true, HiddenObjects = false,
+            ActiveObjects = true, ReferenceObjects = true,
+        };
+        foreach (var o in _doc.Objects.GetObjectList(es))
+            if (o.Geometry is TextEntity || o.Geometry is TextDot) yield return o;
+    }
+
+    /// <summary>The object lies on part g: in the part's plane, its middle inside the outline.</summary>
+    bool On(PartGroup g, RhinoObject obj, BoundingBox world)
+    {
+        var s = (Source)g.Outer.Key;
+        var ob = g.Outer.Box;
+        if (s.InPlace && (world.Center.X < ob.MinX || world.Center.X > ob.MaxX || world.Center.Y < ob.MinY || world.Center.Y > ob.MaxY))
+            return false;
+        var bb = s.InPlace ? new BoundingBox(world.Min.X, world.Min.Y, world.Min.Z - s.Z, world.Max.X, world.Max.Y, world.Max.Z - s.Z)
+                           : obj.Geometry.GetBoundingBox(s.Orient);
+        if (!bb.IsValid) return false;
+        double zt = Math.Max(_tol, 1e-6);
+        return bb.Min.Z - zt <= 0 && 0 <= bb.Max.Z + zt && Geo.Inside(new Pt(bb.Center.X, bb.Center.Y), g.Outer.Ring);
+    }
+
+    static bool Shares(int[] a, int[] b) => a != null && b != null && a.Length > 0 && b.Length > 0 && a.Intersect(b).Any();
+
+    /// <summary>An object goes with the smallest part it lies on (it is copied with the part). Text
+    /// grouped with a part's object goes with that part even when it is outside the outline. The
+    /// biggest text (or a dot) of a part is its label. Objects that were not selected are taken
+    /// only as labels.</summary>
+    void Attach(List<PartGroup> groups, Dictionary<Guid, int> perObject, RhinoObject obj, bool picked)
+    {
+        string text = LabelOf(obj, out double h);
+        if (!picked && text == null) return;
+        var world = obj.Geometry.GetBoundingBox(true);
+        if (!world.IsValid) { if (picked) _lost++; return; }
+        var gl = obj.Attributes.GetGroupList();
+        var host = groups.Where(g => On(g, obj, world)).OrderBy(g => g.Outer.Area).FirstOrDefault();
+        bool on = host != null;
+        if (host == null && text != null && gl != null && gl.Length > 0)
+            host = groups.FirstOrDefault(g => g.Outer.Key is Source s && Shares(s.Groups, gl) && perObject[s.Id] == 1);
+        if (host == null) { if (picked) _lost++; return; }
+        var src = (Source)host.Outer.Key;
+        if (on || src.InPlace)
+        {
+            src.Members.Add(obj.Id);
+            host.Members.Add(obj.Id);
+        }
+        if (text != null && (src.LabelId == Guid.Empty || h > src.LabelHeight))
+        {
+            src.LabelId = obj.Id;
+            src.LabelText = text;
+            src.LabelHeight = h;
+            src.LabelDot = obj.Geometry is TextDot;
+        }
     }
 
     /// <summary>A rectangular sheet w x h, its bottom-left corner at (x, y), not in the document.</summary>

@@ -60,14 +60,29 @@ public sealed class Baker
         return _doc.Objects.AddCurve(Output == "Polylines" ? AsPolyline(d) : d, a);
     }
 
-    /// <summary>Label height: a tenth of the part's smaller side, made to fit inside the part.</summary>
-    static (Pt At, double H) LabelOf(PartGroup g)
+    /// <summary>Label text, place and height: the part's own label at its own height, else its name at
+    /// a tenth of the part's smaller side; made smaller if needed to fit inside the part.</summary>
+    static (string Text, Pt At, double H) LabelOf(PartGroup g)
     {
+        var src = (Source)g.Outer.Key;
+        string text = src.LabelText ?? g.Name ?? "";
         var loops = new List<IReadOnlyList<Pt>> { g.Outer.Ring };
         loops.AddRange(g.Holes.Select(h => h.Ring));
         var at = Geo.Pole(loops, out double clear);
-        double want = 0.1 * Math.Min(g.Outer.Box.W, g.Outer.Box.H);
-        return (at, Geo.FitHeight(want, (g.Name ?? "").Length, clear));
+        double want = src.LabelHeight > 0 ? src.LabelHeight : 0.1 * Math.Min(g.Outer.Box.W, g.Outer.Box.H);
+        var lines = text.Split('\n');
+        int chars = lines.Max(l => l.Length);
+        // several lines: fit the block as if it were one line as tall as all of them
+        double h = Geo.FitHeight(want * lines.Length, chars, clear) / lines.Length;
+        return (text, at, h);
+    }
+
+    /// <summary>Attributes of an object copied with a part, out of the original's groups.</summary>
+    static ObjectAttributes CopyAttr(RhinoObject o)
+    {
+        var a = o.Attributes.Duplicate();
+        a.RemoveFromAllGroups();
+        return a;
     }
 
     // ------------------------------------------------------------------ the layout
@@ -126,28 +141,38 @@ public sealed class Baker
             }
             else ids.AddRange(src.Loops.Select(c => AddCurve(c, m, Attr(lp))));
 
-            // objects that go with the part keep their own layer and colour
+            // objects that go with the part keep their own layer and colour; the part's own label
+            // is written again below, upright in the middle of the part
             foreach (var id in src.Members)
             {
+                if (Labels && id == src.LabelId) continue;
                 var o = _doc.Objects.FindId(id);
                 if (o == null) continue;
                 var geo = o.Geometry.Duplicate();
                 geo.Transform(m * src.Orient);
                 if (Output == "Polylines" && geo is Curve c) geo = AsPolyline(c);
-                ids.Add(_doc.Objects.Add(geo, o.Attributes.Duplicate()));
+                ids.Add(_doc.Objects.Add(geo, CopyAttr(o)));
             }
 
             if (Labels && !string.IsNullOrEmpty(g.Name))
             {
-                var (at, h) = labels[p.Part];
+                var (text, at, h) = labels[p.Part];
                 var pt = new Point3d(at.X, at.Y, 0);
                 pt.Transform(m);
-                var t = new Text3d(g.Name, new Plane(pt, Vector3d.ZAxis), h)
+                // a part that had a label: the same text, font, layer and colour as that label
+                var own = src.LabelId != Guid.Empty ? _doc.Objects.FindId(src.LabelId) : null;
+                var attr = own != null ? CopyAttr(own) : Attr(ll);
+                if (src.LabelDot) ids.Add(_doc.Objects.AddTextDot(text, pt, attr));
+                else
                 {
-                    HorizontalAlignment = TextHorizontalAlignment.Center,
-                    VerticalAlignment = TextVerticalAlignment.Middle,
-                };
-                ids.Add(_doc.Objects.AddText(t, Attr(ll)));
+                    var t = new Text3d(text, new Plane(pt, Vector3d.ZAxis), h)
+                    {
+                        HorizontalAlignment = TextHorizontalAlignment.Center,
+                        VerticalAlignment = TextVerticalAlignment.Middle,
+                    };
+                    if (own?.Geometry is TextEntity te && te.Font != null) t.FontFace = te.Font.FaceName;
+                    ids.Add(_doc.Objects.AddText(t, attr));
+                }
             }
 
             ids.RemoveAll(id => id == Guid.Empty);
@@ -162,11 +187,12 @@ public sealed class Baker
 
     string SheetName(int j, int k) => _n.Sheets.Count > 1 ? $"SHEET {j + 1} COPY {k + 1}" : $"SHEET {k + 1}";
 
-    /// <summary>"P1 x 4, P2 x 8, ..." in part order, six to a line.</summary>
+    /// <summary>"P1 x 4, A2 x 8, ..." by name (parts with the same label count together), in part
+    /// order, six to a line.</summary>
     string Breakdown(IEnumerable<Placement> ps)
     {
-        var items = ps.GroupBy(p => p.Part).OrderBy(g => g.Key)
-                      .Select(g => $"{_n.Parts[g.Key].Name} x {g.Count()}").ToList();
+        var items = ps.GroupBy(p => _n.Parts[p.Part].Name).OrderBy(g => g.Min(p => p.Part))
+                      .Select(g => $"{g.Key} x {g.Count()}").ToList();
         var lines = new List<string>();
         for (int i = 0; i < items.Count; i += 6) lines.Add(string.Join(", ", items.Skip(i).Take(6)));
         return string.Join("\n", lines);

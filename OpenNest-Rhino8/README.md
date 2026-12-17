@@ -43,7 +43,23 @@ If the solver is somewhere else, run `OpenNestExe` and choose it.
 | `FinalPass`, `FreeBlock` | The same final passes as OpenNest for AutoCAD: re-nest three sheets at a time, then gather the last sheet's free space into one block |
 | `Straighten` | After nesting: No, Rectangles, or All (square up and close the gaps) |
 | `Output` | **Polylines** (default), Curves (exact), or Surfaces |
-| `Labels` | Write each part's name inside it. The name is the object's Name, else P1, P2 … |
+| `Labels` | Write each part's label inside it (see **Labelled parts** below). With No, a part's own label is copied where it was |
+
+### Labelled parts
+
+A part that already has a label keeps it in the nested result.
+
+- **What counts as a label:** text or a text dot lying on the part, inside its outline, or text or a
+  dot in the same group as the part. This works for labels you didn't select too. For a part made
+  from a tilted surface, the text must lie on that face, or be grouped with it.
+- **More than one:** if a part has several, the biggest text is its label. The others are copied
+  with the part.
+- **The final label:** it uses the same text, height, font, layer and colour as the original. It is
+  written upright in the middle of the nested part, and made smaller only if it would not fit. A dot
+  stays a dot. The original label is not copied as well, so it is never doubled.
+- **Names:** the label is the part's name in the piece counts. Parts with the same label are counted
+  together, for example `A1 x 3`.
+- **Parts without a label:** these use the object's Name, else P1, P2 …
 
 ### While it nests
 
